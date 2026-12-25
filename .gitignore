@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Builds
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+
+# Local secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Logs and local artefacts
+*.log
+.evidence-tmp/
+.playwright/
+test-results/
+playwright-report/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
