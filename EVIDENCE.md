@@ -56,6 +56,17 @@ STELLAR_STUCK_RECIPIENT_SECRET_KEY: GAGFGPU…YYVQ — exists=true | XLM=10000.0
 4. **Inspect state** on hash `0x1111…1111` returned the real error: `Burn transaction 0x1111…1111 was not found on Base Sepolia…` with a Blockscout link.
 5. **Real wallets** mode error paths: EVM connect → `No injected EVM wallet found in this browser…`; Stellar connect → `Freighter extension was not detected…`.
 
+## 4b. Fresh-clone verification
+
+Cloned the repository to an empty temp directory (no `.env`, no `node_modules`, no `dist`):
+
+- `pnpm install --frozen-lockfile` → done (reused local pnpm store).
+- `pnpm build` → exit 0 (core, cli, demo-api, web; Vite built in ~0.8 s).
+- `pnpm test` → **54 + 9 passed**, exit 0.
+- `pnpm typecheck` → exit 0.
+- `pnpm keys` → generated a fresh `.env` with four new testnet keys, `DEMO_SIGNER_ENABLED=true`, `DEMO_API_PORT=8787`, and printed the funding next steps.
+- `pnpm demo` in the clone → demo API listening on `127.0.0.1:8787`, Vite on `http://localhost:5173`, `/api/health` through the proxy returned `200` with `demoSignerEnabled: true` for the freshly generated accounts.
+
 ## 5. Good transfer — Base Sepolia → Stellar Testnet
 
 **Status: PENDING — waiting for Base Sepolia USDC + ETH in the burner wallet.**
