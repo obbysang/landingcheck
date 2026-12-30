@@ -9,7 +9,7 @@ import {
 } from "./evm.js";
 import { buildCctpForwarderHookData, contractStrkeyToBytes32 } from "./hook.js";
 import { fetchIrisMessages, isAttestationReady, pollAttestation, type IrisMessage } from "./iris.js";
-import { parseCctpMessage, type ParsedCctpMessage } from "./message.js";
+import { CCTP_HEADER_BYTES, parseCctpMessage, type ParsedCctpMessage } from "./message.js";
 import {
   addUsdcTrustline,
   fetchStellarAccount,
@@ -74,6 +74,25 @@ export interface RescueReport {
 
 function toBytes32Address(address: string): Hex {
   return `0x${"0".repeat(24)}${address.replace(/^0x/i, "").toLowerCase()}` as Hex;
+}
+
+/**
+ * Circle assigns CCTP V2 nonces offchain and sets finalityThresholdExecuted
+ * during attestation, so the attested message legitimately differs from the
+ * raw MessageSent log in those two header fields. Compare every other byte.
+ */
+function messagesMatchExceptAttestationFields(onchainHex: string, attestedHex: string): boolean {
+  const normalize = (value: string): string => {
+    const hex = value.toLowerCase();
+    if (!/^0x[0-9a-f]+$/.test(hex) || (hex.length - 2) / 2 < CCTP_HEADER_BYTES) return "";
+    const prefix = hex.slice(0, 2 + 12 * 2);
+    const middle = hex.slice(2 + 44 * 2, 2 + 146 * 2);
+    const tail = hex.slice(2 + CCTP_HEADER_BYTES * 2);
+    return `${prefix}${middle}${tail}`;
+  };
+  const a = normalize(onchainHex);
+  const b = normalize(attestedHex);
+  return a.length > 0 && a === b;
 }
 
 function describeUnrecoverable(report: RescueReport, reason: string): RescueReport {
@@ -143,7 +162,7 @@ export async function inspectRescue(args: RescueInspectArgs): Promise<RescueRepo
   report.amountLabel = formatUsdc(parsed.amount6);
 
   const forwarderBytes32 = contractStrkeyToBytes32(TESTNET.stellar.cctpForwarder);
-  const transmitterBytes32 = contractStrkeyToBytes32(TESTNET.stellar.messageTransmitter);
+  const messengerMinterBytes32 = contractStrkeyToBytes32(TESTNET.stellar.tokenMessengerMinter);
   const usdcBytes32 = toBytes32Address(TESTNET.baseSepolia.usdc);
 
   const structuralProblems: string[] = [];
@@ -157,8 +176,8 @@ export async function inspectRescue(args: RescueInspectArgs): Promise<RescueRepo
   if (parsed.burnToken.toLowerCase() !== usdcBytes32) {
     structuralProblems.push(`Burned token ${parsed.burnToken} is not Base Sepolia USDC (${usdcBytes32})`);
   }
-  if (parsed.recipient.toLowerCase() !== transmitterBytes32.toLowerCase()) {
-    structuralProblems.push(`Message recipient ${parsed.recipient} is not Stellar MessageTransmitter (${transmitterBytes32})`);
+  if (parsed.recipient.toLowerCase() !== messengerMinterBytes32.toLowerCase()) {
+    structuralProblems.push(`Message recipient ${parsed.recipient} is not Stellar TokenMessengerMinter (${messengerMinterBytes32})`);
   }
   if (parsed.mintRecipient.toLowerCase() !== forwarderBytes32.toLowerCase()) {
     structuralProblems.push(
@@ -213,6 +232,7 @@ export async function inspectRescue(args: RescueInspectArgs): Promise<RescueRepo
     fetchImpl: args.irisFetchImpl,
   });
   let irisMessage: IrisMessage | undefined;
+  let attestedParsed: ParsedCctpMessage | undefined;
   if (!irisResult.found) {
     report.irisFound = false;
     report.irisStatus = "not_found";
@@ -224,15 +244,17 @@ export async function inspectRescue(args: RescueInspectArgs): Promise<RescueRepo
     report.irisDelayReason = irisMessage?.delayReason ?? null;
     report.destinationMintTxHash = irisMessage?.destinationMintTxHash;
     if (isAttestationReady(irisMessage)) {
-      if (irisMessage.message.toLowerCase() !== messageHexFromLogs.toLowerCase()) {
+      if (!messagesMatchExceptAttestationFields(messageHexFromLogs, irisMessage.message)) {
         throw new Error(
-          "Circle Iris returned a message that differs from the on-chain MessageSent log. Refusing to use this attestation; re-check the burn hash and Iris response.",
+          "Circle Iris returned a message that differs from the on-chain MessageSent log (outside the nonce and finality fields Circle sets during attestation). Refusing to use this attestation; re-check the burn hash and Iris response.",
         );
       }
+      attestedParsed = parseCctpMessage(irisMessage.message);
+      report.message = attestedParsed;
       report.attestationReady = true;
       report.attestationMessageHex = irisMessage.message as Hex;
       report.attestationHex = irisMessage.attestation as Hex;
-      report.details.push("Circle attestation is complete for this exact message.");
+      report.details.push("Circle attestation is complete for this burn; the attested message carries Circle's assigned nonce.");
     } else {
       report.details.push(
         `Circle attestation is not ready (${report.irisStatus}${report.irisDelayReason ? `: ${report.irisDelayReason}` : ""}).`,
@@ -240,21 +262,25 @@ export async function inspectRescue(args: RescueInspectArgs): Promise<RescueRepo
     }
   }
 
-  // Authoritative completion check on Stellar.
-  const nonceUsed = await readNonceUsed(stellarServer, parsed.nonce);
-  report.nonceUsed = nonceUsed;
-  report.details.push(
-    nonceUsed
-      ? `Stellar MessageTransmitter.is_nonce_used(${parsed.nonce}) = true: the mint was already completed.`
-      : `Stellar MessageTransmitter.is_nonce_used(${parsed.nonce}) = false: the nonce has not been consumed yet.`,
-  );
-
-  if (nonceUsed) {
-    report.status = "completed";
-    report.reason = report.attestationReady || report.destinationMintTxHash
-      ? "Already completed: the CCTP nonce has been used on Stellar, so the mint was already executed. No transaction was sent."
-      : "Already completed: the CCTP nonce has been used on Stellar, so the mint was already executed. Iris has not indexed the destination mint hash. No transaction was sent.";
-    return report;
+  // Authoritative completion check on Stellar. The raw burn log has a zero
+  // placeholder nonce; only the attested message has the real nonce.
+  if (attestedParsed) {
+    const nonceUsed = await readNonceUsed(stellarServer, attestedParsed.nonce);
+    report.nonceUsed = nonceUsed;
+    report.details.push(
+      nonceUsed
+        ? `Stellar MessageTransmitter.is_nonce_used(${attestedParsed.nonce}) = true: the mint was already completed.`
+        : `Stellar MessageTransmitter.is_nonce_used(${attestedParsed.nonce}) = false: the nonce has not been consumed yet.`,
+    );
+    if (nonceUsed) {
+      report.status = "completed";
+      report.reason = report.destinationMintTxHash
+        ? "Already completed: the CCTP nonce has been used on Stellar, so the mint was already executed. No transaction was sent."
+        : "Already completed: the CCTP nonce has been used on Stellar, so the mint was already executed. Iris has not indexed the destination mint hash. No transaction was sent.";
+      return report;
+    }
+  } else {
+    report.nonceUsed = null;
   }
 
   // Recipient account + trustline state (classic Stellar assets only).
@@ -441,18 +467,20 @@ export async function rescueTransfer(args: RescueTransferArgs): Promise<RescueRe
       emit({ step: "attestation", status: "waiting", detail: report.reason, chain: "circle" });
       return report;
     }
-    if (!report.messageHex || pending.messageHex.toLowerCase() !== report.messageHex.toLowerCase()) {
+    if (!report.messageHex || !messagesMatchExceptAttestationFields(report.messageHex, pending.messageHex)) {
       throw new Error(
         "Circle Iris returned an attestation for a different message than the on-chain burn log. Refusing to mint; no Stellar transaction was sent.",
       );
     }
     attestationHex = pending.attestationHex;
     attestationMessageHex = pending.messageHex;
+    report.message = parseCctpMessage(attestationMessageHex);
     report.irisFound = true;
     report.irisStatus = "complete";
     report.attestationReady = true;
     report.attestationHex = attestationHex;
     report.attestationMessageHex = attestationMessageHex;
+    report.nonceUsed = false;
     report.destinationMintTxHash = pending.raw.destinationMintTxHash;
     emit({
       step: "attestation",

@@ -1,27 +1,50 @@
 # Dependencies
 node_modules/
 .pnpm-store/
+.npm/
+.yarn/
 
-# Builds
+# Builds and caches
 dist/
 dist-ssr/
+build/
+out/
 coverage/
 *.tsbuildinfo
+.vite/
+.cache/
+.turbo/
+.eslintcache
 
 # Local secrets — never commit
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.keystore
+.npmrc
 
 # Logs and local artefacts
 *.log
+npm-debug.log*
+pnpm-debug.log*
 .evidence-tmp/
 .playwright/
 test-results/
 playwright-report/
+*.local
+
+# Tarballs and temp files
+*.tgz
+*.tmp
+tmp/
 
 # Editors / OS
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+*.swp
+*~
