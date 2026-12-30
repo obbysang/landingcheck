@@ -41,6 +41,9 @@ playwright-report/
 *.tmp
 tmp/
 
+# Vercel local state
+.vercel/
+
 # Editors / OS
 .DS_Store
 Thumbs.db
