@@ -6,6 +6,8 @@ LandingCheck is the safety gate and rescue desk for **Circle CCTP V2** USDC tran
 
 > Testnet only. No real funds. Built for **Stellar Hacks: Full Orbit**.
 
+**Links:** [Live web console](https://landingcheck.vercel.app) · [On-chain evidence](./EVIDENCE.md)
+
 ## Who it's for
 
 - **Stellar Hackathon builders and judges** who want to try a Base Sepolia → Stellar Testnet CCTP transfer and see the safety gate and rescue path work.
@@ -199,9 +201,11 @@ See [`EVIDENCE.md`](./EVIDENCE.md) for what has actually been executed on-chain,
 - **Demo signer:** the web app's default **Demo signer** mode signs through the local `packages/demo-api` using testnet keys from your `.env`. This is a convenience for trying the app without browser extensions; it is not a production custody model and must never hold real keys.
 - **Real wallets:** the **Real wallets** mode (injected EIP-1193 wallet + Freighter) is implemented and its error paths (no wallet installed, wrong network guidance) are verified in the browser, but the full send/rescue flow with actual MetaMask/Freighter signatures has not been exercised in this environment. Use the CLI (which uses the same core functions with local testnet keys) for a fully verified end-to-end run on-chain.
 - **Manual steps:** faucet funding of the Base Sepolia burner is manual (Circle faucet + Base Sepolia ETH faucet).
-- **Hosting:** the app currently runs locally (`pnpm demo`). It is not deployed to a public URL yet.
+- **Hosting:** the web console is deployed as a static build at <https://landingcheck.vercel.app>. The demo signer API (`packages/demo-api`) is localhost-only and is **not** deployed, so signed demo transfers on the public site will fail by design; run `pnpm demo` locally for the working demo, or use the CLI for a verified end-to-end run.
 - **Scope:** Base Sepolia → Stellar Testnet, Standard Transfer only, three demo Stellar accounts. No Fast Transfer, no mainnet, no transaction history beyond what the page/burn hash shows, and no automatic wallet balance display outside the checks.
 
 ## License / attribution
+
+Released under the [MIT License](./LICENSE).
 
 Built for Stellar Hacks: Full Orbit. Circle CCTP, USDC, Base, Stellar, Soroban and Freighter are trademarks of their respective owners. Contract constants follow Circle's CCTP V2 documentation and the `circlefin/stellar-cctp` reference.
